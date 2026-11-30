@@ -1,10 +1,8 @@
 import InitData.TEST_APP_ID
 import InitData.TEST_TICKET_ID
-import InitData.calcOperatorTimeRequest
 import InitData.createCommentRequest
 import InitData.markTicketIsReadRequest
 import InitData.setPushTokenRequest
-import Responses.calcOperatorTime
 import Responses.createComment
 import Responses.createCommentError
 import Responses.emptyTickets
@@ -203,25 +201,6 @@ class SynchronizerTest {
         val ticketsTry = synchronizer.syncData(Data, true)
         TestServiceDeskApi.setGetTicketsResponse(createComment)
         val ticketsTry2 = synchronizer.syncCommand(createCommentRequest)
-        assertEquals(true, ticketsTry.isSuccess())
-        assertEquals(true, ticketsTry2.isSuccess())
-        assertEquals(2, TestServiceDeskApi.getSyncCount())
-        val listSyncTime = TestServiceDeskApi.getListSyncTime()
-        listSyncTime.assertDifferenceAtLeast(0, 1, TROT_TIME_1000 - REAL_CLOCK_TOLERANCE)
-    }
-
-    /**
-     * Throttling for command CalcOperatorTime should be 1000 ms
-     * syncCommand return:  Try<TicketCommandResultDto>
-     * no repeat
-     */
-    @Test
-    fun trotCalcOperatorTimeCommand() = runTest {
-        TestServiceDeskApi.setGetTicketsResponse(emptyTickets)
-
-        val ticketsTry = synchronizer.syncData(Data, true)
-        TestServiceDeskApi.setGetTicketsResponse(calcOperatorTime)
-        val ticketsTry2 = synchronizer.syncCommand(calcOperatorTimeRequest)
         assertEquals(true, ticketsTry.isSuccess())
         assertEquals(true, ticketsTry2.isSuccess())
         assertEquals(2, TestServiceDeskApi.getSyncCount())

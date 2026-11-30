@@ -26,7 +26,6 @@ import com.pyrus.pyrusservicedesk.sdk.repositories.LocalTicketsStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.SystemMessageStore
 import com.pyrus.pyrusservicedesk.sdk.sync.SyncMapper.mapToGetFeedRequest
 import com.pyrus.pyrusservicedesk.sdk.sync.SyncReqRes.CommandWithContinuation
-import com.pyrus.pyrusservicedesk.sdk.sync.SyncRequest.Command.CalcOperatorTime
 import com.pyrus.pyrusservicedesk.sdk.sync.SyncRequest.Command.CreateComment
 import com.pyrus.pyrusservicedesk.sdk.sync.SyncRequest.Command.SetPushToken
 import com.pyrus.pyrusservicedesk.sdk.updates.Preferences
@@ -162,11 +161,8 @@ internal open class Synchronizer(
     private suspend fun trotRequest(syncRequests: List<SyncReqRes>) {
         val currentTime = System.currentTimeMillis()
         val passedTime = currentTime - lastSyncTime.get()
-        val hasCommentCommandOrOperatorTime = syncRequests.any {
-            val req = it.request
-            req is CreateComment || req is CalcOperatorTime
-        }
-        val rawDelay = if (hasCommentCommandOrOperatorTime) TROT_TIME_1000 else TROT_TIME_5000
+        val hasCommentCommand = syncRequests.any { it.request is CreateComment }
+        val rawDelay = if (hasCommentCommand) TROT_TIME_1000 else TROT_TIME_5000
         val diff = rawDelay - passedTime
         if (diff > 0) {
             val delay = min(rawDelay, diff)
@@ -297,9 +293,6 @@ internal open class Synchronizer(
                         tryResult.value.ticketId?.let { idStore.addTicketIdPair(request.request.ticketId, it) }
                         tryResult.value.ticketId?.let { commandsStore.updateCommandsTicketId(request.request.ticketId ?: 0, it) }
                     }
-                    if (newTicketCreatedSuccessfully(modifiedRequests, request, tryResult.value)) {
-                        tryResult.value.ticketId?.let { systemMessageStore.setNecessityTimeSystemMessage(it, true) }
-                    }
                     if (tryResult.value.commentId != null) {
                         idStore.addCommentIdPair(request.request.localId, tryResult.value.commentId)
                     }
@@ -357,25 +350,6 @@ internal open class Synchronizer(
         tryResult: TicketCommandResultDto,
     ): Boolean {
         return (request.ticketId == null || request.ticketId <= 0) && tryResult.ticketId != null
-    }
-
-    private fun newTicketCreatedSuccessfully(
-        modifiedRequests: List<SyncReqRes>,
-        request: CommandWithContinuation,
-        tryResult: TicketCommandResultDto,
-    ): Boolean {
-
-        val modifiedRequest = modifiedRequests.find {
-            (it.request as? CreateComment)?.commandId == request.request.commandId
-        } ?: request
-        val modifiedTicketId = (modifiedRequest.request as CreateComment).ticketId
-        return isValidTicketId(modifiedTicketId)
-            && tryResult.ticketId != null
-            && (modifiedRequest.request as CreateComment).requestNewTicket
-    }
-
-    private fun isValidTicketId(modifiedTicketId: Long?): Boolean {
-        return modifiedTicketId == null || modifiedTicketId <= 0
     }
 
     private fun onSucceedLoopEnd() {
