@@ -196,4 +196,43 @@ internal object Responses {
         }
     """.trimIndent()
 
+    /**
+     * Ticket 1 waits in the queue, ticket 2 has an operator, ticket 3 came with a blank message.
+     */
+    val ticketsWithOperatorTime = """
+        {
+          "tickets": [
+            {
+              "ticket_id": 1,
+              "subject": "test",
+              "author": "",
+              "is_read": true,
+              "is_active": true,
+              "created_at": "2026-03-12T13:30:46Z",
+              "show_rating": false,
+              "operator_response_time_message": "подождите 5 минут"
+            },
+            {
+              "ticket_id": 2,
+              "subject": "test2",
+              "author": "",
+              "is_read": true,
+              "is_active": true,
+              "created_at": "2026-03-12T13:30:47Z",
+              "show_rating": false
+            },
+            {
+              "ticket_id": 3,
+              "subject": "test3",
+              "author": "",
+              "is_read": true,
+              "is_active": true,
+              "created_at": "2026-03-12T13:30:48Z",
+              "show_rating": false,
+              "operator_response_time_message": " "
+            }
+          ]
+        }
+    """.trimIndent()
+
 }

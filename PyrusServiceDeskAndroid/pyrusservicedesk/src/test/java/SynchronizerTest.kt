@@ -8,6 +8,7 @@ import Responses.createCommentError
 import Responses.emptyTickets
 import Responses.markTicketIsRead
 import Responses.setPushTokenResponse
+import Responses.ticketsWithOperatorTime
 import android.content.Context
 import android.content.SharedPreferences
 import com.pyrus.pyrusservicedesk.AppResourceManager
@@ -32,6 +33,8 @@ import com.pyrus.pyrusservicedesk.sdk.sync.Synchronizer.Companion.TROT_TIME_5000
 import com.pyrus.pyrusservicedesk.sdk.updates.PreferencesManager
 import io.mockk.coEvery
 import io.mockk.mockk
+import io.mockk.verify
+import io.mockk.verifyOrder
 import junit.framework.TestCase.assertEquals
 import junit.framework.TestCase.assertTrue
 import kotlinx.coroutines.Dispatchers
@@ -206,6 +209,42 @@ class SynchronizerTest {
         assertEquals(2, TestServiceDeskApi.getSyncCount())
         val listSyncTime = TestServiceDeskApi.getListSyncTime()
         listSyncTime.assertDifferenceAtLeast(0, 1, TROT_TIME_1000 - REAL_CLOCK_TOLERANCE)
+    }
+
+    /**
+     * operator_response_time_message of every ticket from GetTickets goes to SystemMessageStore,
+     * before the tickets are stored, so the feed rebuilt on the database update already sees it.
+     */
+    @Test
+    fun shouldPassOperatorTimeMessagesFromGetTickets() = runTest {
+        TestServiceDeskApi.setGetTicketsResponse(ticketsWithOperatorTime)
+
+        val ticketsTry = synchronizer.syncData(Data, true)
+
+        assertEquals(true, ticketsTry.isSuccess())
+        verifyOrder {
+            systemMessageStore.setOperatorTimeMessages(match { tickets ->
+                tickets.map { it.ticketId to it.operatorResponseTimeMessage } == listOf(
+                    1L to "подождите 5 минут",
+                    2L to null,
+                    3L to " ",
+                )
+            })
+            localTicketsStore.storeServerState(any(), any())
+        }
+    }
+
+    /**
+     * A failed GetTickets keeps the messages from the last successful response.
+     */
+    @Test
+    fun shouldNotTouchOperatorTimeMessagesWhenGetTicketsFailed() = runTest {
+        TestServiceDeskApi.setGetTicketsResponse(null)
+        TestServiceDeskApi.setGetTicketsException(HttpException(FAILED_SYNC_ERROR_CODE))
+
+        synchronizer.syncData(Data, true)
+
+        verify(exactly = 0) { systemMessageStore.setOperatorTimeMessages(any()) }
     }
 
     /**

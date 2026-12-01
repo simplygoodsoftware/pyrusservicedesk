@@ -268,6 +268,8 @@ internal open class Synchronizer(
             val authorAccessDenied = getTicketsTry.value.authorAccessDenied ?: emptyList()
             val usersWithData = account.getUsers().filter { it.userId !in authorAccessDenied }
 
+            // Before storing tickets, so the feed rebuilt on the database update already sees the new messages.
+            systemMessageStore.setOperatorTimeMessages(getTicketsTry.value.tickets ?: emptyList())
             localTicketsStore.storeServerState(usersWithData, getTicketsTry.value)
             PLog.d(TAG, "ET getTickets STORED: localTickets=${localTicketsStore.getTickets().size} apps=${getTicketsTry.value.applications?.size} accessDenied=${getTicketsTry.value.authorAccessDenied} usersWithData=${usersWithData.map { it.userId }}")
             Log.d(TAG, "ET getTickets STORED: localTickets=${localTicketsStore.getTickets().size} apps=${getTicketsTry.value.applications?.size} accessDenied=${getTicketsTry.value.authorAccessDenied}")

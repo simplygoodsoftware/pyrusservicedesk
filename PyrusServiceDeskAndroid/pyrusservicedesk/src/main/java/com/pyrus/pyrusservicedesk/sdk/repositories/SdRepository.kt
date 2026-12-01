@@ -180,7 +180,8 @@ internal class SdRepository(
                     commands,
                     orgLogoUrl,
                     ratingSettings,
-                    welcomeMessage
+                    welcomeMessage,
+                    systemMessageStore.getOperatorTimeMessage(localTicket.ticket.ticketId),
                 )
                 if (account.getVersion() == API_VERSION_1 || account.getVersion() == API_VERSION_2) {
                     val singleTicket = repositoryMapper.mapToSingleTicket(
@@ -189,7 +190,6 @@ internal class SdRepository(
                         account = account,
                         userId = userId,
                         commands = commands,
-                        operatorResponseTimeMessage = systemMessageStore.operatorResponseTimeMessageStateFlow().value,
                     )
                     return Try.Success(singleTicket).toTry2()
                 }
@@ -209,7 +209,8 @@ internal class SdRepository(
             ?: return Try2.Failure(GetTicketsError.NoDataFound)
 
         val commands = commandsStore.getCommands(serverId)
-        val ticket = repositoryMapper.mergeTicket(account, userId, localTicket, commands, orgLogoUrl, ratingSettings, welcomeMessage)
+        val operatorTimeMessage = systemMessageStore.getOperatorTimeMessage(localTicket.ticket.ticketId)
+        val ticket = repositoryMapper.mergeTicket(account, userId, localTicket, commands, orgLogoUrl, ratingSettings, welcomeMessage, operatorTimeMessage)
         return Try2.Success(ticket)
     }
 
@@ -231,7 +232,6 @@ internal class SdRepository(
                 lastTicket = serverTicketWithWelcome,
                 account = account,
                 userId = account.getUserId() ?: account.getInstanceId(),
-                operatorResponseTimeMessage = systemMessageStore.operatorResponseTimeMessageStateFlow().value,
             )
             if (idStore.getTicketServerId(ticket.ticketId) == null) {
                 idStore.addTicketIdPair(ticketId, ticket.ticketId)
@@ -241,7 +241,12 @@ internal class SdRepository(
         return null
     }
 
-    private fun getLastServerTicket(serverId: Long, account: Account, userId: String, orgLogoUrl: String?): FullTicket? {
+    private fun getLastServerTicket(
+        serverId: Long,
+        account: Account,
+        userId: String,
+        orgLogoUrl: String?,
+    ): FullTicket? {
         val id = ticketsStore.getTickets().lastOrNull()?.ticketId ?: run {
             Log.d("SdRepository", "ET getLastServerTicket: NO local tickets -> null (feed can't render server ticket, empty screen)")
             PLog.d("SdRepository", "ET getLastServerTicket: NO local tickets -> null")
@@ -252,7 +257,8 @@ internal class SdRepository(
         val application = ticketsStore.getApplications().find { account.getUsers().find { user -> user.userId == userId }?.appId == it.appId }
         val ratingSettings = application?.ratingSettings
         val welcomeMessage = application?.welcomeMessage
-        val ticket = repositoryMapper.mergeTicket(account, userId, localTicket, commands, orgLogoUrl, ratingSettings, welcomeMessage)
+        val operatorTimeMessage = systemMessageStore.getOperatorTimeMessage(id)
+        val ticket = repositoryMapper.mergeTicket(account, userId, localTicket, commands, orgLogoUrl, ratingSettings, welcomeMessage, operatorTimeMessage)
         return ticket
     }
 
@@ -271,7 +277,9 @@ internal class SdRepository(
             ticketsStore.getTicketWithCommentsFlow(ticketId),
             commandsStore.getCommandsFlow(ticketId),
             ticketsStore.getApplicationsFlow(),
-        ) { account, ticketEntity, commands, applications->
+            // Rebuild the feed when the wait text changes, even without new comments.
+            systemMessageStore.operatorTimeMessagesFlow(),
+        ) { account, ticketEntity, commands, applications, _ ->
 
             val ticketsList = ticketsStore.getTicketsWithComments()
             val orgLogoUrl = getOrgLogoUrl(user.userId, account)
@@ -293,7 +301,6 @@ internal class SdRepository(
                              lastTicket = lastServerTicket,
                              account = account,
                              userId = account.getUserId() ?: account.getInstanceId(),
-                             operatorResponseTimeMessage = systemMessageStore.operatorResponseTimeMessageStateFlow().value,
                          )
                      }
                  }
@@ -305,7 +312,8 @@ internal class SdRepository(
                          commands,
                          orgLogoUrl,
                          ratingSettings,
-                         welcomeMessage
+                         welcomeMessage,
+                         systemMessageStore.getOperatorTimeMessage(ticketEntity.ticket.ticketId),
                      )
                  }
              }
