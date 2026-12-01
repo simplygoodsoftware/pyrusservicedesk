@@ -235,7 +235,6 @@ internal class TicketFragment: TeaFragment<Model, Event, Effect>() {
 
         diff(Model::showRating) { showRating ->
             binding.rating.root.isVisible = showRating
-            binding.gradient.isVisible = showRating
             val params = binding.refresh.layoutParams as ViewGroup.MarginLayoutParams
             params.bottomMargin = if (showRating) -resources.getDimension(R.dimen.psd_offset_default).toInt() else 0
             binding.refresh.layoutParams = params
@@ -244,8 +243,11 @@ internal class TicketFragment: TeaFragment<Model, Event, Effect>() {
         diff(Model::operatorTimeMessage) { message ->
             binding.operatorTimeMessage.isVisible = message != null
             binding.ratingBackground.isVisible = message != null
-            binding.gradient.isVisible = message != null
             binding.operatorTimeMessage.text = message
+        }
+
+        diff({ it.showRating || it.operatorTimeMessage != null }) { showGradient ->
+            binding.gradient.isVisible = showGradient
         }
     }
 
