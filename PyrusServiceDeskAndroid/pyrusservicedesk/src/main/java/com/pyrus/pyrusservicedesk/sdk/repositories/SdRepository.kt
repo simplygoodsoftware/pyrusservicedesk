@@ -236,7 +236,7 @@ internal class SdRepository(
             if (idStore.getTicketServerId(ticket.ticketId) == null) {
                 idStore.addTicketIdPair(ticketId, ticket.ticketId)
             }
-            return ticket
+            return ticket.withOperatorTimeMessage()
         }
         return null
     }
@@ -257,9 +257,7 @@ internal class SdRepository(
         val application = ticketsStore.getApplications().find { account.getUsers().find { user -> user.userId == userId }?.appId == it.appId }
         val ratingSettings = application?.ratingSettings
         val welcomeMessage = application?.welcomeMessage
-        val operatorTimeMessage = systemMessageStore.getOperatorTimeMessage(id)
-        val ticket = repositoryMapper.mergeTicket(account, userId, localTicket, commands, orgLogoUrl, ratingSettings, welcomeMessage, operatorTimeMessage)
-        return ticket
+        return repositoryMapper.mergeTicket(account, userId, localTicket, commands, orgLogoUrl, ratingSettings, welcomeMessage)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -272,14 +270,12 @@ internal class SdRepository(
     }
 
     fun getFeedFlow(user: UserInternal, ticketId: Long): Flow<FullTicket?> {
-        return combine(
+        val feedFlow = combine(
             accountStore.accountStateFlow(),
             ticketsStore.getTicketWithCommentsFlow(ticketId),
             commandsStore.getCommandsFlow(ticketId),
             ticketsStore.getApplicationsFlow(),
-            // Rebuild the feed when the wait text changes, even without new comments.
-            systemMessageStore.operatorTimeMessagesFlow(),
-        ) { account, ticketEntity, commands, applications, _ ->
+        ) { account, ticketEntity, commands, applications ->
 
             val ticketsList = ticketsStore.getTicketsWithComments()
             val orgLogoUrl = getOrgLogoUrl(user.userId, account)
@@ -296,7 +292,7 @@ internal class SdRepository(
                      val lastServerTicket = getLastServerTicket(ticketId, account, userId, orgLogoUrl)
                      lastServerTicket?.let {
                          repositoryMapper.mapToSingleTicket(
-                             ticketsList = ticketsStore.getTicketsWithComments(),
+                             ticketsList = ticketsList,
                              commands = commands,
                              lastTicket = lastServerTicket,
                              account = account,
@@ -313,7 +309,6 @@ internal class SdRepository(
                          orgLogoUrl,
                          ratingSettings,
                          welcomeMessage,
-                         systemMessageStore.getOperatorTimeMessage(ticketEntity.ticket.ticketId),
                      )
                  }
              }
@@ -347,8 +342,18 @@ internal class SdRepository(
             }
 
             PLog.d("SdRepository", "ET getFeedFlow RESULT: ticketId=$ticketId comments=${feed?.comments?.size ?: -1} ticketsInStore=${ticketsList.size} (comments=0 & tickets>0 -> thread not downloaded; -1 -> null/empty screen)")
-            feed
+            // A local placeholder can have a server ID before its ticket arrives in Room.
+            feed to (ticketEntity != null)
         }
+
+        return feedFlow.combine(systemMessageStore.operatorTimeMessagesFlow()) { (feed, hasServerTicket), _ ->
+            if (hasServerTicket) feed?.withOperatorTimeMessage() else feed
+        }.distinctUntilChanged()
+    }
+
+    private fun FullTicket.withOperatorTimeMessage(): FullTicket {
+        if (!isActive) return this
+        return copy(operatorTimeMessage = systemMessageStore.getOperatorTimeMessage(ticketId))
     }
 
     fun addTextComment(user: UserInternal, ticketId: Long, textBody: String) = coroutineScope.launch(ioDispatcher) {

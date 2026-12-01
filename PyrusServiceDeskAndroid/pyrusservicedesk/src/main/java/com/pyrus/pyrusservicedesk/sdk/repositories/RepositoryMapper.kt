@@ -183,7 +183,7 @@ internal class RepositoryMapper(
         orgLogoUrl: String?,
         ratingSettings: RatingSettings?,
         welcomeMessage: String?,
-        operatorTimeMessage: String?,
+        operatorTimeMessage: String? = null,
     ): FullTicket {
 
         val comments = ticket.comments.map { map(account, userId, it) }.toMutableList()

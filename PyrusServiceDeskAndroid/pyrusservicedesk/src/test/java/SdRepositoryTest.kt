@@ -504,11 +504,22 @@ class SdRepositoryTest {
         advanceUntilIdle()
         assertEquals("подождите 3 минуты", results.last()?.operatorTimeMessage)
 
+        val emissionsBeforeOtherTicketUpdate = results.size
+        systemMessageStore.setOperatorTimeMessages(
+            listOf(
+                ticketDto(TEST_TICKET_ID, "подождите 3 минуты"),
+                ticketDto(TEST_TICKET_ID + 1, "подождите 2 минуты"),
+            )
+        )
+        advanceUntilIdle()
+        assertEquals(emissionsBeforeOtherTicketUpdate, results.size)
+
         // An operator took the ticket: the server stops sending the field.
         systemMessageStore.setOperatorTimeMessages(listOf(ticketDto(TEST_TICKET_ID, null)))
         advanceUntilIdle()
         assertNull(results.last()?.operatorTimeMessage)
         assertEquals(ticket.comments, results.last()?.comments)
+        verify(exactly = 1) { localTicketsStore.getTicketsWithComments() }
 
         job.cancel()
     }
