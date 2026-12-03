@@ -7,10 +7,7 @@ import com.pyrus.pyrusservicedesk._ref.utils.MILLISECONDS_IN_SECOND
 import com.pyrus.pyrusservicedesk._ref.whitetea.core.DefaultStoreFactory
 import com.pyrus.pyrusservicedesk.core.refresh.AutoRefreshFeature
 import com.pyrus.pyrusservicedesk.core.refresh.AutoRefreshFeatureFactory
-import com.pyrus.pyrusservicedesk.sdk.repositories.IdStore
-import com.pyrus.pyrusservicedesk.sdk.repositories.LocalTicketsStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.SdRepository
-import com.pyrus.pyrusservicedesk.sdk.repositories.SystemMessageStore
 import com.pyrus.pyrusservicedesk.sdk.updates.LiveUpdates
 import com.pyrus.pyrusservicedesk.sdk.updates.PreferencesManager
 import io.mockk.clearAllMocks
@@ -35,12 +32,8 @@ import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AutoRefreshFeatureTest {
-    private val idStore = IdStore()
-
-    private val systemMessageStore = SystemMessageStore(idStore)
     private lateinit var repository: SdRepository
     private lateinit var liveUpdates: LiveUpdates
-    private lateinit var localTicketsStore: LocalTicketsStore
     private lateinit var preferencesManager: PreferencesManager
 
     private val testDispatcher = StandardTestDispatcher()
@@ -52,7 +45,6 @@ class AutoRefreshFeatureTest {
     fun setup() {
         repository = mockk(relaxed = true, relaxUnitFun = true)
         liveUpdates = mockk(relaxed = true, relaxUnitFun = true)
-        localTicketsStore = mockk(relaxed = true, relaxUnitFun = true)
         preferencesManager = mockk(relaxed = true)
 
     }
@@ -85,7 +77,7 @@ class AutoRefreshFeatureTest {
         val initialInterval = MILLISECONDS_IN_SECOND * 5L
         every { liveUpdates.getTicketsUpdateInterval(any()) } returns initialInterval
 
-        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher, this)
+        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher)
 
         checkSyncCount(initialInterval, 2)
 
@@ -114,7 +106,7 @@ class AutoRefreshFeatureTest {
         val checkInterval = MILLISECONDS_IN_SECOND * 20L
         every { liveUpdates.getTicketsUpdateInterval(any()) } returns initialInterval
 
-        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher, this)
+        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher)
 
         checkSyncCount(checkInterval, 5)
 
@@ -139,7 +131,7 @@ class AutoRefreshFeatureTest {
         val checkInterval = MILLISECONDS_IN_SECOND * 15L * 2
         every { liveUpdates.getTicketsUpdateInterval(any()) } returns initialInterval
 
-        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher, this)
+        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher)
 
         checkSyncCount(checkInterval, 3)
 
@@ -166,7 +158,7 @@ class AutoRefreshFeatureTest {
         val checkInterval = MILLISECONDS_IN_SECOND * 60L * 2
         every { liveUpdates.getTicketsUpdateInterval(any()) } returns initialInterval
 
-        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher, this)
+        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher)
 
         checkSyncCount(checkInterval, 3)
 
@@ -198,7 +190,7 @@ class AutoRefreshFeatureTest {
         setInterval(threeMinutesAgo)
         val checkInterval = MILLISECONDS_IN_SECOND * 15L * 2
 
-        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher, this)
+        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher)
 
         checkSyncCount(checkInterval, 3)
 
@@ -229,7 +221,7 @@ class AutoRefreshFeatureTest {
         setInterval(fourDaysAgo)
         val checkInterval = MILLISECONDS_IN_SECOND * 60L * 6
 
-        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher, this)
+        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher)
 
         checkSyncCount(checkInterval, 3)
 
@@ -260,7 +252,7 @@ class AutoRefreshFeatureTest {
         setInterval(fourDaysAgo)
         val checkInterval = MILLISECONDS_IN_SECOND * 60L * 6
 
-        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher, this)
+        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher)
 
         checkSyncCount(checkInterval, 0)
 
@@ -296,7 +288,7 @@ class AutoRefreshFeatureTest {
         setInterval(threeMinutesAgo)
         val checkInterval = MILLISECONDS_IN_SECOND * 15L * 2 + MILLISECONDS_IN_SECOND * 5L
 
-        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher, this)
+        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher)
 
         checkSyncCount(checkInterval, 3)
 
@@ -328,7 +320,7 @@ class AutoRefreshFeatureTest {
         setInterval(NO_UPDATES)
         val checkInterval = MILLISECONDS_IN_SECOND * 60L * 2
 
-        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher, this)
+        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher)
 
         checkSyncCount(checkInterval, 0)
 
@@ -360,7 +352,7 @@ class AutoRefreshFeatureTest {
         setInterval(threeMinutesAgo)
         val checkInterval = MILLISECONDS_IN_SECOND * 15L * 2 + MILLISECONDS_IN_SECOND * 5L
 
-        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher, this)
+        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher)
 
         checkSyncCount(checkInterval, 3)
 
@@ -394,7 +386,7 @@ class AutoRefreshFeatureTest {
         setInterval(threeMinutesAgo)
         val checkInterval = MILLISECONDS_IN_SECOND * 15L * 2
 
-        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher, this)
+        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher)
 
         checkSyncCount(checkInterval, 0)
 
@@ -426,7 +418,7 @@ class AutoRefreshFeatureTest {
         setInterval(threeMinutesAgo)
         val checkInterval = MILLISECONDS_IN_SECOND * 15L * 2
 
-        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher, this)
+        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher)
 
         checkSyncCount(checkInterval, 3)
 
@@ -461,7 +453,7 @@ class AutoRefreshFeatureTest {
 
         val checkInterval = MILLISECONDS_IN_SECOND * 30L
 
-        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher, this)
+        val autoRefreshFeatureFactory = createAutoRefreshFeature(testDispatcher)
 
         checkSyncCount(checkInterval, 7)
 
@@ -487,15 +479,12 @@ class AutoRefreshFeatureTest {
         PyrusServiceDesk.updateSdIsOpen(sdkIsOpen)
     }
 
-    private fun createAutoRefreshFeature(testDispatcher: TestDispatcher, testScope: TestScope): AutoRefreshFeature {
+    private fun createAutoRefreshFeature(testDispatcher: TestDispatcher): AutoRefreshFeature {
         val storeFactory = DefaultStoreFactory(testDispatcher, testDispatcher)
         return AutoRefreshFeatureFactory(
             storeFactory = storeFactory,
             repository = repository,
             preferencesManager = preferencesManager,
-            systemMessageStore = systemMessageStore,
-            localTicketsStore = localTicketsStore,
-            timeProvider = TestTimeProvider(testScope),
         ).create(liveUpdates)
     }
 

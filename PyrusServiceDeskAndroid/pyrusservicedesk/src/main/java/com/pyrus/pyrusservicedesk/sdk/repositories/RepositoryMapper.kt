@@ -36,7 +36,6 @@ import com.pyrus.pyrusservicedesk.sdk.repositories.data_base.data.support.Commen
 import com.pyrus.pyrusservicedesk.sdk.repositories.data_base.data.support.TicketWithComment
 import com.pyrus.pyrusservicedesk.sdk.repositories.data_base.data.support.TicketWithComments
 import com.pyrus.pyrusservicedesk.sdk.sync.CommandParamsDto.CommandsParamsType
-import com.pyrus.pyrusservicedesk.sdk.sync.CommandParamsDto.CommandsParamsType.CalcOperatorTime
 import com.pyrus.pyrusservicedesk.sdk.sync.SyncRequest
 import com.pyrus.pyrusservicedesk.sdk.sync.SystemCommentType
 import com.pyrus.pyrusservicedesk.sdk.sync.TicketCommandType.CreateComment
@@ -184,6 +183,7 @@ internal class RepositoryMapper(
         orgLogoUrl: String?,
         ratingSettings: RatingSettings?,
         welcomeMessage: String?,
+        operatorTimeMessage: String? = null,
     ): FullTicket {
 
         val comments = ticket.comments.map { map(account, userId, it) }.toMutableList()
@@ -193,7 +193,7 @@ internal class RepositoryMapper(
         val hasReadCommands = commands.any { it.command.commandType == MarkTicketAsRead.ordinal }
         val isRead = ticket.ticket.isRead == true || hasReadCommands
 
-        return mapToFullTicket(ticket, comments, userId, orgLogoUrl, isRead, ratingSettings, welcomeMessage)
+        return mapToFullTicket(ticket, comments, userId, orgLogoUrl, isRead, ratingSettings, welcomeMessage, operatorTimeMessage)
     }
 
     fun addLocalComments(comments: MutableList<Comment>, commands: List<CommandWithAttachmentsEntity>) {
@@ -274,7 +274,9 @@ internal class RepositoryMapper(
         isRead: Boolean,
         ratingSettings: RatingSettings?,
         welcomeMessage: String?,
+        operatorTimeMessage: String?,
     ): FullTicket {
+        val isActive = ticket.ticket.isActive == true
         return FullTicket(
             comments = comments,
             showRating = ticket.ticket.showRating == true,
@@ -283,11 +285,11 @@ internal class RepositoryMapper(
             ticketId = ticket.ticket.ticketId,
             subject = ticket.ticket.subject,
             orgLogoUrl = orgLogoUrl,
-            isActive = ticket.ticket.isActive == true,
+            isActive = isActive,
             isRead = isRead,
             ratingSettings = ratingSettings,
             welcomeMessage = welcomeMessage,
-            operatorTimeMessage = null,
+            operatorTimeMessage = operatorTimeMessage.takeIf { isActive && !it.isNullOrBlank() },
         )
     }
 
@@ -475,25 +477,6 @@ internal class RepositoryMapper(
                 ratingComment = null,
                 extraFields = null,
             )
-
-            is SyncRequest.Command.CalcOperatorTime -> CommandEntity(
-                    isError = isError,
-                    localId = command.localId,
-                    commandType = CalcOperatorTime.ordinal,
-                    commandId = command.commandId,
-                    userId = command.userId ?: instanceId,
-                    appId = command.appId,
-                    creationTime = command.creationTime,
-                    requestNewTicket = null,
-                    ticketId = command.ticketId,
-                    commentId = null,
-                    comment = null,
-                    rating = null,
-                    token = null,
-                    tokenType = null,
-                    ratingComment = null,
-                    extraFields = null,
-                )
         }
         val attachments = when (command) {
             is SyncRequest.Command.CreateComment -> command.attachments?.map {
@@ -502,7 +485,6 @@ internal class RepositoryMapper(
 
             is SyncRequest.Command.MarkTicketAsRead -> null
             is SyncRequest.Command.SetPushToken -> null
-            is SyncRequest.Command.CalcOperatorTime -> null
         }
 
 
@@ -579,7 +561,6 @@ internal class RepositoryMapper(
         lastTicket: FullTicket,
         account: Account,
         userId: String,
-        operatorResponseTimeMessage: String?,
     ): FullTicket {
         val comments = ticketsList
             .flatMap { it.comments }
@@ -594,7 +575,6 @@ internal class RepositoryMapper(
         val calendar = Calendar.getInstance()
         calendar.timeInMillis = comments.lastOrNull()?.creationTime ?: now.timeInMillis
         val duration = now.hoursFrom(calendar)
-        val operatorTimeMessage = if (lastTicket.isActive) operatorResponseTimeMessage else null
         return FullTicket(
             subject = lastTicket.subject,
             comments = comments,
@@ -607,7 +587,7 @@ internal class RepositoryMapper(
             isRead = isRead,
             ratingSettings = lastTicket.ratingSettings,
             welcomeMessage = lastTicket.welcomeMessage,
-            operatorTimeMessage = operatorTimeMessage,
+            operatorTimeMessage = lastTicket.operatorTimeMessage.takeIf { lastTicket.isActive },
         )
     }
 

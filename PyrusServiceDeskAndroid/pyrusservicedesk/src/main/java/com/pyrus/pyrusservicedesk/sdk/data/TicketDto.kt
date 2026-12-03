@@ -20,6 +20,8 @@ import com.squareup.moshi.JsonClass
  * @param showRating flag indicating whether the rating should be shown.
  * @param showRatingText rating text if need.
  * @param ratingSettings rating setting.
+ * @param operatorResponseTimeMessage ready-made text about the operator response time. The server sends it
+ * while the ticket is active, waits in the queue and has no operator assigned; otherwise it is absent.
  */
 
 @JsonClass(generateAdapter = true)
@@ -35,4 +37,5 @@ internal data class TicketDto(
     @Json(name = "created_at") @DateJ val createdAt: Long?,
     @Json(name = "show_rating") val showRating: Boolean?,
     @Json(name = "show_rating_text") val showRatingText: String?,
+    @Json(name = "operator_response_time_message") val operatorResponseTimeMessage: String? = null,
 )

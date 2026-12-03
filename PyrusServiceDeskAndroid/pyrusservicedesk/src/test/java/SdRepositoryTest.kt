@@ -2,6 +2,8 @@ import InitData.TEST_APP_ID
 import InitData.TEST_INSTANCE_ID
 import InitData.TEST_TICKET_ID
 import InitData.firstCommand
+import InitData.inActiveTicketEntity
+import InitData.inActiveTicketWithComments
 import InitData.singleTicket
 import InitData.ticket
 import InitData.ticketEntity
@@ -14,6 +16,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import com.pyrus.pyrusservicedesk.AppResourceManager
+import com.pyrus.pyrusservicedesk.User
 import com.pyrus.pyrusservicedesk.SdConstants.PYRUS_BASE_DOMAIN
 import com.pyrus.pyrusservicedesk._ref.data.Comment
 import com.pyrus.pyrusservicedesk._ref.data.FullTicket
@@ -23,6 +26,7 @@ import com.pyrus.pyrusservicedesk._ref.utils.isSuccess
 import com.pyrus.pyrusservicedesk.core.Account
 import com.pyrus.pyrusservicedesk.sdk.AccessDeniedEventBus
 import com.pyrus.pyrusservicedesk.sdk.FileResolver
+import com.pyrus.pyrusservicedesk.sdk.data.TicketDto
 import com.pyrus.pyrusservicedesk.sdk.data.intermediate.FileData
 import com.pyrus.pyrusservicedesk.sdk.data.intermediate.FileUploadResponseData
 import com.pyrus.pyrusservicedesk.sdk.repositories.AccountStore
@@ -51,6 +55,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import junit.framework.TestCase.assertEquals
 import junit.framework.TestCase.assertFalse
+import junit.framework.TestCase.assertNull
 import junit.framework.TestCase.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -108,7 +113,7 @@ class SdRepositoryTest {
         idStore = mockk(relaxed = true, relaxUnitFun = true)
         localCommandsStore = mockk(relaxed = true, relaxUnitFun = true)
         accessDeniedEventBus = mockk(relaxed = true, relaxUnitFun = true)
-        systemMessageStore = mockk(relaxed = true, relaxUnitFun = true)
+        systemMessageStore = SystemMessageStore(idStore)
         fileResolver = mockk()
         remoteFileStore = mockk()
 
@@ -473,6 +478,136 @@ class SdRepositoryTest {
     }
 
     /**
+     * The operator time message comes from the ticket of the last GetTickets response
+     * and follows every new response, the feed itself does not change.
+     */
+    @Test
+    fun feedShouldFollowOperatorTimeMessageOfActiveTicket() = runTest {
+        TestServiceDeskApi.setGetTicketsResponse(createComment)
+        val results = mutableListOf<FullTicket?>()
+        setupMocks(this)
+        every { localTicketsStore.getTicketWithCommentsFlow(any()) } returns MutableStateFlow(ticketWithComments)
+        every { localCommandsStore.getCommandsFlow(any()) } returns MutableStateFlow(emptyList())
+
+        val job = launch {
+            repository.getFeedFlowByTicketIdFlow(userInternalV1, MutableStateFlow(TEST_TICKET_ID))
+                .collect { results.add(it) }
+        }
+        advanceUntilIdle()
+        assertNull(results.last()?.operatorTimeMessage)
+
+        systemMessageStore.setOperatorTimeMessages(listOf(ticketDto(TEST_TICKET_ID, "подождите 5 минут")))
+        advanceUntilIdle()
+        assertEquals("подождите 5 минут", results.last()?.operatorTimeMessage)
+
+        systemMessageStore.setOperatorTimeMessages(listOf(ticketDto(TEST_TICKET_ID, "подождите 3 минуты")))
+        advanceUntilIdle()
+        assertEquals("подождите 3 минуты", results.last()?.operatorTimeMessage)
+
+        val emissionsBeforeOtherTicketUpdate = results.size
+        systemMessageStore.setOperatorTimeMessages(
+            listOf(
+                ticketDto(TEST_TICKET_ID, "подождите 3 минуты"),
+                ticketDto(TEST_TICKET_ID + 1, "подождите 2 минуты"),
+            )
+        )
+        advanceUntilIdle()
+        assertEquals(emissionsBeforeOtherTicketUpdate, results.size)
+
+        // An operator took the ticket: the server stops sending the field.
+        systemMessageStore.setOperatorTimeMessages(listOf(ticketDto(TEST_TICKET_ID, null)))
+        advanceUntilIdle()
+        assertNull(results.last()?.operatorTimeMessage)
+        assertEquals(ticket.comments, results.last()?.comments)
+        verify(exactly = 1) { localTicketsStore.getTicketsWithComments() }
+
+        job.cancel()
+    }
+
+    /**
+     * A closed ticket never shows the operator time message.
+     */
+    @Test
+    fun feedShouldHideOperatorTimeMessageOfClosedTicket() = runTest {
+        TestServiceDeskApi.setGetTicketsResponse(createComment)
+        var result: FullTicket? = null
+        setupMocks(this)
+        every { localTicketsStore.getTickets() } returns listOf(inActiveTicketEntity)
+        every { localTicketsStore.getTicketWithComments(any()) } returns inActiveTicketWithComments
+        every { localTicketsStore.getTicketsWithComments() } returns listOf(inActiveTicketWithComments)
+        every { localTicketsStore.getTicketWithCommentsFlow(any()) } returns MutableStateFlow(inActiveTicketWithComments)
+        every { localCommandsStore.getCommandsFlow(any()) } returns MutableStateFlow(emptyList())
+        systemMessageStore.setOperatorTimeMessages(listOf(ticketDto(TEST_TICKET_ID, "подождите 5 минут")))
+
+        val job = launch {
+            repository.getFeedFlowByTicketIdFlow(userInternalV1, MutableStateFlow(TEST_TICKET_ID))
+                .collect { result = it }
+        }
+        advanceUntilIdle()
+
+        assertEquals(false, result?.isActive)
+        assertNull(result?.operatorTimeMessage)
+        job.cancel()
+    }
+
+    /**
+     * In the multichat mode every ticket shows its own operator time message.
+     */
+    @Test
+    fun feedShouldShowOperatorTimeMessageOfItsOwnTicketInMultichat() = runTest {
+        TestServiceDeskApi.setGetTicketsResponse(createComment)
+        accountStore.setAccount(
+            Account.V3(
+                domain = PYRUS_BASE_DOMAIN,
+                instanceId = TEST_INSTANCE_ID,
+                users = listOf(User(userInternalV1.userId, TEST_APP_ID, "user")),
+                authorId = "authorId",
+            )
+        )
+        var firstTicket: FullTicket? = null
+        var secondTicket: FullTicket? = null
+        setupMocks(this)
+        every { localTicketsStore.getTicketWithCommentsFlow(TEST_TICKET_ID) } returns MutableStateFlow(ticketWithComments)
+        every { localTicketsStore.getTicketWithCommentsFlow(TEST_TICKET_ID + 1) } returns MutableStateFlow(ticketWithComments2)
+        every { localCommandsStore.getCommandsFlow(any()) } returns MutableStateFlow(emptyList())
+        systemMessageStore.setOperatorTimeMessages(
+            listOf(ticketDto(TEST_TICKET_ID, "подождите 5 минут"), ticketDto(TEST_TICKET_ID + 1, null))
+        )
+
+        val firstJob = launch { repository.getFeedFlow(userInternalV1, TEST_TICKET_ID).collect { firstTicket = it } }
+        val secondJob = launch { repository.getFeedFlow(userInternalV1, TEST_TICKET_ID + 1).collect { secondTicket = it } }
+        advanceUntilIdle()
+        assertEquals("подождите 5 минут", firstTicket?.operatorTimeMessage)
+        assertNull(secondTicket?.operatorTimeMessage)
+
+        systemMessageStore.setOperatorTimeMessages(
+            listOf(ticketDto(TEST_TICKET_ID, null), ticketDto(TEST_TICKET_ID + 1, "подождите 2 минуты"))
+        )
+        advanceUntilIdle()
+        assertNull(firstTicket?.operatorTimeMessage)
+        assertEquals("подождите 2 минуты", secondTicket?.operatorTimeMessage)
+
+        firstJob.cancel()
+        secondJob.cancel()
+    }
+
+    /**
+     * The screen gets the operator time message right on opening, from the cached ticket.
+     */
+    @Test
+    fun getFeedShouldReturnOperatorTimeMessage() = runTest {
+        TestServiceDeskApi.setGetTicketsResponse(createComment)
+        setupMocks(this)
+        systemMessageStore.setOperatorTimeMessages(listOf(ticketDto(TEST_TICKET_ID, "подождите 5 минут")))
+
+        val result = repository.getFeed(userInternalV1.userId, TEST_TICKET_ID, force = false)
+
+        assertTrue(result.isSuccess())
+        if (result.isSuccess())
+            assertEquals(ticket.copy(operatorTimeMessage = "подождите 5 минут"), result.value)
+    }
+
+    /**
      * The comment that has been cancelled must not be returned to the store by the uploading that
      * is still being finished, otherwise it hangs in the uploading state forever.
      */
@@ -676,7 +811,6 @@ class SdRepositoryTest {
             systemMessageStore = systemMessageStore,
             testDispatcher
         )
-        every { systemMessageStore.operatorResponseTimeMessageStateFlow().value } returns null
 
         every { idStore.getTicketServerId(any()) } returns null
         every { localTicketsStore.getTickets() } returns listOf(ticketEntity)
@@ -689,6 +823,21 @@ class SdRepositoryTest {
         every { localTicketsStore.getApplicationsFlow() } returns applicationFlow
 
     }
+
+    private fun ticketDto(ticketId: Long, operatorTimeMessage: String?) = TicketDto(
+        ticketId = ticketId,
+        userId = null,
+        subject = "",
+        author = null,
+        isRead = true,
+        lastComment = null,
+        comments = null,
+        isActive = true,
+        createdAt = null,
+        showRating = false,
+        showRatingText = null,
+        operatorResponseTimeMessage = operatorTimeMessage,
+    )
 
     private companion object {
         const val TEST_ATTACH_COMMAND_LOCAL_ID = -10L
