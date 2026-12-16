@@ -1,15 +1,10 @@
 package com.pyrus.pyrusservicedesk.core.refresh
 
 import com.pyrus.pyrusservicedesk.PyrusServiceDesk
-import com.pyrus.pyrusservicedesk._ref.TimeProvider
-import com.pyrus.pyrusservicedesk._ref.utils.MILLISECONDS_IN_MINUTE
-import com.pyrus.pyrusservicedesk._ref.utils.isSuccess
 import com.pyrus.pyrusservicedesk._ref.whitetea.core.Actor
 import com.pyrus.pyrusservicedesk._ref.whitetea.core.StoreFactory
 import com.pyrus.pyrusservicedesk._ref.whitetea.core.logic.Logic
-import com.pyrus.pyrusservicedesk.sdk.repositories.LocalTicketsStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.SdRepository
-import com.pyrus.pyrusservicedesk.sdk.repositories.SystemMessageStore
 import com.pyrus.pyrusservicedesk.sdk.updates.LiveUpdates
 import com.pyrus.pyrusservicedesk.sdk.updates.PreferencesManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,9 +24,6 @@ internal class AutoRefreshFeatureFactory(
     private val storeFactory: StoreFactory,
     private val repository: SdRepository,
     private val preferencesManager: PreferencesManager,
-    private val systemMessageStore: SystemMessageStore,
-    private val localTicketsStore: LocalTicketsStore,
-    private val timeProvider: TimeProvider,
 ) {
 
     fun create(
@@ -44,13 +36,9 @@ internal class AutoRefreshFeatureFactory(
             repository = repository,
             preferencesManager = preferencesManager,
             liveUpdates = liveUpdates,
-            systemMessageStore = systemMessageStore,
-            localTicketsStore = localTicketsStore,
-            timeProvider = timeProvider
         ),
         initialEffects = listOf(
             AutoRefreshContract.Effect.StartUpdates,
-            AutoRefreshContract.Effect.StartUpdatesSystemMessage
         ),
     )
 
@@ -64,9 +52,6 @@ private class AutoRefreshActor(
     private val repository: SdRepository,
     private val preferencesManager: PreferencesManager,
     private val liveUpdates: LiveUpdates,
-    private val systemMessageStore: SystemMessageStore,
-    private val localTicketsStore: LocalTicketsStore,
-    private val timeProvider: TimeProvider,
 ) : Actor<AutoRefreshContract.Effect, Unit> {
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -88,12 +73,6 @@ private class AutoRefreshActor(
             .flatMapLatest { data ->
                 startRefreshingIfNeed(data)
             }
-
-        is AutoRefreshContract.Effect.StartUpdatesSystemMessage -> flow {
-            systemMessageStore.ticketStateFlow().collect { id ->
-                startSendCalcOperatorTime(id)
-            }
-        }
     }
 
     private fun startRefreshingIfNeed(data: AutoRefreshData): Flow<Unit> {
@@ -119,39 +98,6 @@ private class AutoRefreshActor(
             oldData.lastActiveTime != newData.lastActiveTime -> true
             !oldData.sdIsOpen && newData.sdIsOpen -> true
             else -> false
-        }
-    }
-
-    private suspend fun startSendCalcOperatorTime(ticketId: Long?) {
-        var isActive = when (ticketId) {
-            null -> null
-            else -> localTicketsStore.getTicketWithComments(ticketId)?.ticket?.isActive
-        }
-        var id = systemMessageStore.ticketId()
-        while (ticketId != null && isActive == true && id != null) {
-            val resultTry = repository.sendCalcOperatorTime(ticketId)
-            if (resultTry != null && resultTry.isSuccess()) {
-                systemMessageStore.setOperatorResponseTimeMessage(
-                    ticketId,
-                    resultTry.value.operatorResponseTimeMessage
-                )
-            }
-            val startTime = timeProvider.currentTimeMillis()
-            while (true) {
-                val interval = MILLISECONDS_IN_MINUTE
-
-                val endTime = startTime + interval
-                val currentTime = timeProvider.currentTimeMillis()
-
-                id = systemMessageStore.ticketId()
-                if (currentTime >= endTime || id == null) {
-                    break
-                }
-
-                delay(1000)
-            }
-            isActive = localTicketsStore.getTicketWithComments(ticketId)?.ticket?.isActive
-            id = systemMessageStore.ticketId()
         }
     }
 }

@@ -1,15 +1,14 @@
 import InitData.TEST_APP_ID
 import InitData.TEST_TICKET_ID
-import InitData.calcOperatorTimeRequest
 import InitData.createCommentRequest
 import InitData.markTicketIsReadRequest
 import InitData.setPushTokenRequest
-import Responses.calcOperatorTime
 import Responses.createComment
 import Responses.createCommentError
 import Responses.emptyTickets
 import Responses.markTicketIsRead
 import Responses.setPushTokenResponse
+import Responses.ticketsWithOperatorTime
 import android.content.Context
 import android.content.SharedPreferences
 import com.pyrus.pyrusservicedesk.AppResourceManager
@@ -22,6 +21,7 @@ import com.pyrus.pyrusservicedesk.sdk.repositories.IdStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.LocalCommandsStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.LocalTicketsStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.SystemMessageStore
+import com.pyrus.pyrusservicedesk.sdk.sync.FailDelay.Companion.BASE_DELAY
 import com.pyrus.pyrusservicedesk.sdk.sync.SyncRequest.Data
 import com.pyrus.pyrusservicedesk.sdk.sync.Synchronizer
 import com.pyrus.pyrusservicedesk.sdk.sync.Synchronizer.Companion.FAILED_AUTHORIZATION_ERROR_CODE
@@ -33,6 +33,8 @@ import com.pyrus.pyrusservicedesk.sdk.sync.Synchronizer.Companion.TROT_TIME_5000
 import com.pyrus.pyrusservicedesk.sdk.updates.PreferencesManager
 import io.mockk.coEvery
 import io.mockk.mockk
+import io.mockk.verify
+import io.mockk.verifyOrder
 import junit.framework.TestCase.assertEquals
 import junit.framework.TestCase.assertTrue
 import kotlinx.coroutines.Dispatchers
@@ -149,7 +151,7 @@ class SynchronizerTest {
         assertEquals(true, ticketsTry2.isSuccess())
         assertEquals(2, TestServiceDeskApi.getSyncCount())
         val listSyncTime = TestServiceDeskApi.getListSyncTime()
-        listSyncTime.assertDifferenceAtLeast(0, 1, TROT_TIME_5000)
+        listSyncTime.assertDifferenceAtLeast(0, 1, TROT_TIME_5000 - REAL_CLOCK_TOLERANCE)
     }
 
     /**
@@ -168,7 +170,7 @@ class SynchronizerTest {
         assertEquals(true, ticketsTry2.isSuccess())
         assertEquals(2, TestServiceDeskApi.getSyncCount())
         val listSyncTime = TestServiceDeskApi.getListSyncTime()
-        listSyncTime.assertDifferenceAtLeast(0, 1, TROT_TIME_5000)
+        listSyncTime.assertDifferenceAtLeast(0, 1, TROT_TIME_5000 - REAL_CLOCK_TOLERANCE)
     }
 
     /**
@@ -187,7 +189,7 @@ class SynchronizerTest {
         assertEquals(true, ticketsTry2.isSuccess())
         assertEquals(2, TestServiceDeskApi.getSyncCount())
         val listSyncTime = TestServiceDeskApi.getListSyncTime()
-        listSyncTime.assertDifferenceAtLeast(0, 1, TROT_TIME_5000)
+        listSyncTime.assertDifferenceAtLeast(0, 1, TROT_TIME_5000 - REAL_CLOCK_TOLERANCE)
     }
 
     /**
@@ -206,26 +208,43 @@ class SynchronizerTest {
         assertEquals(true, ticketsTry2.isSuccess())
         assertEquals(2, TestServiceDeskApi.getSyncCount())
         val listSyncTime = TestServiceDeskApi.getListSyncTime()
-        listSyncTime.assertDifferenceAtLeast(0, 1, TROT_TIME_1000)
+        listSyncTime.assertDifferenceAtLeast(0, 1, TROT_TIME_1000 - REAL_CLOCK_TOLERANCE)
     }
 
     /**
-     * Throttling for command CalcOperatorTime should be 1000 ms
-     * syncCommand return:  Try<TicketCommandResultDto>
-     * no repeat
+     * operator_response_time_message of every ticket from GetTickets goes to SystemMessageStore,
+     * before the tickets are stored, so the feed rebuilt on the database update already sees it.
      */
     @Test
-    fun trotCalcOperatorTimeCommand() = runTest {
-        TestServiceDeskApi.setGetTicketsResponse(emptyTickets)
+    fun shouldPassOperatorTimeMessagesFromGetTickets() = runTest {
+        TestServiceDeskApi.setGetTicketsResponse(ticketsWithOperatorTime)
 
         val ticketsTry = synchronizer.syncData(Data, true)
-        TestServiceDeskApi.setGetTicketsResponse(calcOperatorTime)
-        val ticketsTry2 = synchronizer.syncCommand(calcOperatorTimeRequest)
+
         assertEquals(true, ticketsTry.isSuccess())
-        assertEquals(true, ticketsTry2.isSuccess())
-        assertEquals(2, TestServiceDeskApi.getSyncCount())
-        val listSyncTime = TestServiceDeskApi.getListSyncTime()
-        listSyncTime.assertDifferenceAtLeast(0, 1, TROT_TIME_1000)
+        verifyOrder {
+            systemMessageStore.setOperatorTimeMessages(match { tickets ->
+                tickets.map { it.ticketId to it.operatorResponseTimeMessage } == listOf(
+                    1L to "подождите 5 минут",
+                    2L to null,
+                    3L to " ",
+                )
+            })
+            localTicketsStore.storeServerState(any(), any())
+        }
+    }
+
+    /**
+     * A failed GetTickets keeps the messages from the last successful response.
+     */
+    @Test
+    fun shouldNotTouchOperatorTimeMessagesWhenGetTicketsFailed() = runTest {
+        TestServiceDeskApi.setGetTicketsResponse(null)
+        TestServiceDeskApi.setGetTicketsException(HttpException(FAILED_SYNC_ERROR_CODE))
+
+        synchronizer.syncData(Data, true)
+
+        verify(exactly = 0) { systemMessageStore.setOperatorTimeMessages(any()) }
     }
 
     /**
@@ -264,14 +283,18 @@ class SynchronizerTest {
         TestServiceDeskApi.setGetTicketsResponse(null)
 
         synchronizer.syncData(Data, true)
-        advanceTimeBy(6000)
+        advanceTimeBy(TROT_TIME_5000)
+        val syncCountBeforeRepeat = TestServiceDeskApi.getSyncCount()
 
+        advanceTimeBy(REPEAT_TIME_RESERVE)
         val syncCount = TestServiceDeskApi.getSyncCount()
-        println(syncCount)
-        assertEquals(2, syncCount)
-        val listSyncTime = TestServiceDeskApi.getListSyncTime()
-        listSyncTime.assertDifferenceAtLeast(0, 1, 6000L)
+        val listSyncTime = TestServiceDeskApi.getListSyncTime().toList()
+
         synchronizer.close()
+
+        assertEquals(1, syncCountBeforeRepeat)
+        assertEquals(2, syncCount)
+        listSyncTime.assertDifferenceAtLeast(0, 1, BASE_DELAY + TROT_TIME_5000 - REAL_CLOCK_TOLERANCE)
     }
 
     /**
@@ -289,15 +312,20 @@ class SynchronizerTest {
         val job = testScope.launch {
             synchronizer.syncCommand(createCommentRequest)
         }
-        advanceTimeBy(3000L)
-        job.cancel()
 
+        advanceTimeBy(TROT_TIME_1000)
+        val syncCountBeforeRepeat = TestServiceDeskApi.getSyncCount()
+
+        advanceTimeBy(REPEAT_TIME_RESERVE)
         val syncCount = TestServiceDeskApi.getSyncCount()
-        assertEquals(2, syncCount)
-        val listSyncTime = TestServiceDeskApi.getListSyncTime()
-        listSyncTime.assertDifferenceAtLeast(0, 1, 2000L)
+        val listSyncTime = TestServiceDeskApi.getListSyncTime().toList()
+
+        job.cancel()
         synchronizer.close()
 
+        assertEquals(1, syncCountBeforeRepeat)
+        assertEquals(2, syncCount)
+        listSyncTime.assertDifferenceAtLeast(0, 1, BASE_DELAY + TROT_TIME_1000 - REAL_CLOCK_TOLERANCE)
     }
 
     /**
@@ -322,8 +350,12 @@ class SynchronizerTest {
         val syncCount = TestServiceDeskApi.getSyncCount()
         assertEquals(true, syncCount >= 3)
         val listSyncTime = TestServiceDeskApi.getListSyncTime()
-        listSyncTime.assertDifferenceAtLeast(0, 1, 2000L)
-        listSyncTime.assertDifferenceInRange(1, 2, 2000L..4000L)
+        listSyncTime.assertDifferenceAtLeast(0, 1, BASE_DELAY + TROT_TIME_1000 - REAL_CLOCK_TOLERANCE)
+        listSyncTime.assertDifferenceInRange(
+            1,
+            2,
+            (BASE_DELAY + TROT_TIME_1000 - REAL_CLOCK_TOLERANCE)..(MAX_SECOND_FAIL_DELAY + TROT_TIME_1000 + REAL_CLOCK_TOLERANCE),
+        )
 
     }
 
@@ -477,6 +509,22 @@ class SynchronizerTest {
             "Difference should be in $range, but was $diff",
             diff in range
         )
+    }
+
+    private companion object {
+
+        /** Reserve of the virtual time that makes the repeat of the sync happen for sure. */
+        const val REPEAT_TIME_RESERVE = 2000L
+
+        /** The biggest delay before the second repeat of the sync, see FailDelay.getNextDelay. */
+        const val MAX_SECOND_FAIL_DELAY = 3000L
+
+        /**
+         * The throttling measures the passed time by the real clock and waits in the virtual one,
+         * so the awaited delay differs from the expected one by the real milliseconds that are
+         * spent between the syncs. These milliseconds must not decide whether the test passes.
+         */
+        const val REAL_CLOCK_TOLERANCE = 100L
     }
 
 }

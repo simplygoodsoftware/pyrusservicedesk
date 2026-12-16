@@ -16,7 +16,6 @@ import com.pyrus.pyrusservicedesk._ref.ui_domain.screens.ticket.record.AudioReco
 import com.pyrus.pyrusservicedesk._ref.utils.AudioWrapper
 import com.pyrus.pyrusservicedesk._ref.utils.ConfigUtils
 import com.pyrus.pyrusservicedesk._ref.utils.GetTicketsError
-import com.pyrus.pyrusservicedesk._ref.utils.MILLISECONDS_IN_HOUR
 import com.pyrus.pyrusservicedesk._ref.utils.RequestUtils.getFileUrl
 import com.pyrus.pyrusservicedesk._ref.utils.Try2
 import com.pyrus.pyrusservicedesk._ref.utils.isAudio
@@ -42,9 +41,7 @@ import com.pyrus.pyrusservicedesk.sdk.repositories.IdStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.LocalCommandsStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.LocalTicketsStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.SdRepository
-import com.pyrus.pyrusservicedesk.sdk.repositories.SystemMessageStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.UserInternal
-import com.pyrus.pyrusservicedesk.sdk.sync.SystemCommentType
 import com.pyrus.pyrusservicedesk.sdk.sync.TicketCommandType
 import com.pyrus.pyrusservicedesk.sdk.updates.PreferencesManager
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +54,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.Calendar
 import java.util.UUID
 import kotlin.coroutines.CoroutineContext
 
@@ -73,7 +69,6 @@ internal class TicketFeatureFactory(
     private val audioWrapper: AudioWrapper,
     private val localTicketsStore: LocalTicketsStore,
     private val commandsStore: LocalCommandsStore,
-    private val systemMessageStore: SystemMessageStore,
     private val idStore: IdStore
 ) {
 
@@ -102,7 +97,6 @@ internal class TicketFeatureFactory(
                 audioWrapper = audioWrapper,
                 localTicketsStore = localTicketsStore,
                 commandsStore = commandsStore,
-                systemMessageStore = systemMessageStore,
                 idStore = idStore,
             ).adaptCast(),
             initialEffects = listOf(
@@ -115,7 +109,6 @@ internal class TicketFeatureFactory(
                 Effect.Inner.SubscribeToCancelRecord,
                 Effect.Inner.SendTextCommentIfIsNotNullOrBlank(sendComment, initialTicketId),
                 Effect.Inner.UpdateAudioData,
-                Effect.Inner.OperatorTimeMessageFeed
             ),
             onCancelCallback = {
                 audioRecordController.cancelRecord()
@@ -388,10 +381,6 @@ private class FeatureReducer(): Logic<State, Message, Effect>() {
 
             Message.Inner.Exit -> effects { +Effect.Outer.Exit }
             is Message.Inner.OnOpenPreview -> effects { +Effect.Outer.OpenPreview(message.fileData) }
-            is Message.Inner.ShowOperatorTimeMessage -> {
-                val currentState = state as? State.Content ?: return
-                state { currentState.copy(ticket = currentState.ticket?.copy(operatorTimeMessage = message.message)) }
-            }
         }
     }
 
@@ -412,7 +401,6 @@ private class TicketActor(
     private val audioWrapper: AudioWrapper,
     private val localTicketsStore: LocalTicketsStore,
     private val commandsStore: LocalCommandsStore,
-    private val systemMessageStore: SystemMessageStore,
     private val idStore: IdStore,
 ): Actor<Effect.Inner, Message.Inner> {
 
@@ -439,12 +427,6 @@ private class TicketActor(
                     ) {
                             needAnotherOneWelcomeMessage = true
                     }
-                    if (neenToShowSystemMessageAtTheStart(commentsTry.value)) {
-                        systemMessageStore.setNecessityTimeSystemMessage(ticketId, true)
-                    }
-                    if (!commentsTry.value.isRead && commentsTry.value.comments.lastOrNull()?.isSupport == true) {
-                        systemMessageStore.setNecessityTimeSystemMessage(ticketId, false)
-                    }
                     Message.Inner.UpdateCommentsCompleted(
                         ticket = commentsTry.value,
                         draft = draftRepository.getDraft(ticketId),
@@ -463,12 +445,7 @@ private class TicketActor(
             PLog.d("TicketActor", "ET FeedFlow: bound ticketId=$ticketId localTickets=${localTicketsStore.getTickets().size}")
             idStore.setTicketId(ticketId)
             repository.getFeedFlowByTicketIdFlow(user, idStore.ticketIdFlow)
-                .map {
-                    if (noNeedToShowSystemMessageAfterUpdate(it)) {
-                        systemMessageStore.setNecessityTimeSystemMessage(ticketId, false)
-                    }
-                    Message.Inner.CommentsUpdated(it, welcomeMessage)
-                }
+                .map { Message.Inner.CommentsUpdated(it, welcomeMessage) }
         }
         is Effect.Inner.CheckAccount -> flow {
             var oldAccount: Account? = null
@@ -486,7 +463,6 @@ private class TicketActor(
             }
         }
         is Effect.Inner.Close -> singleFlow {
-            systemMessageStore.setNecessityTimeSystemMessage(ticketId, false)
             Message.Inner.Exit
         }
         is Effect.Inner.SendTextCommentIfIsNotNullOrBlank -> flow {
@@ -495,10 +471,6 @@ private class TicketActor(
             idStore.setTicketId(ticketId)
             if (effect.text.isNullOrBlank())
                 return@flow
-            val now = Calendar.getInstance()
-            val limit = now.timeInMillis - MILLISECONDS_IN_HOUR
-            if (preferencesManager.getLastActiveTime() < limit && ticketId > 0)
-                systemMessageStore.setNecessityTimeSystemMessage(ticketId, true)
             preferencesManager.saveLastActiveTime(System.currentTimeMillis())
             repository.addTextComment(user, ticketId, effect.text)
 
@@ -545,10 +517,6 @@ private class TicketActor(
                 return@flow
             }
 
-            val now = Calendar.getInstance()
-            val limit = now.timeInMillis - MILLISECONDS_IN_HOUR
-            if (preferencesManager.getLastActiveTime() < limit && ticketId > 0)
-                systemMessageStore.setNecessityTimeSystemMessage(ticketId, true)
             preferencesManager.saveLastActiveTime(System.currentTimeMillis())
             repository.addAttachComment(user, ticketId, fileUri)
         }
@@ -603,10 +571,6 @@ private class TicketActor(
             idStore.setTicketId(ticketId)
             val fileUri = runCatching { File(effect.file).toUri() }.getOrNull() ?: return@flow
 
-            val now = Calendar.getInstance()
-            val limit = now.timeInMillis - MILLISECONDS_IN_HOUR
-            if (preferencesManager.getLastActiveTime() < limit && ticketId > 0)
-                systemMessageStore.setNecessityTimeSystemMessage(ticketId, true)
             preferencesManager.saveLastActiveTime(System.currentTimeMillis())
             repository.addAttachComment(user, ticketId, fileUri)
         }
@@ -635,39 +599,6 @@ private class TicketActor(
             } ?: return@flow
             audioWrapper.setAudioDurations(uriList)
         }
-
-        Effect.Inner.OperatorTimeMessageFeed -> flow {
-            systemMessageStore.operatorResponseTimeMessageStateFlow().collect { message ->
-                emit(Message.Inner.ShowOperatorTimeMessage(message))
-            }
-        }
-    }
-
-    private fun noNeedToShowSystemMessageAfterUpdate(ticket: FullTicket?): Boolean {
-        if (ticket == null)
-            return true
-        val lastComment = ticket.comments.lastOrNull() ?: return true
-        return !ticket.isRead
-            && lastComment.isSupport
-            && (!lastComment.isSystem
-                || lastComment.systemCommentType == SystemCommentType.OperatorAssigned.ordinal)
-    }
-
-    private fun neenToShowSystemMessageAtTheStart(ticket: FullTicket): Boolean {
-        val commentsIds = localTicketsStore
-            .getTicketWithComments(ticketId)
-            ?.comments
-            ?.map { it.comment.commentId }
-            ?.toSet()
-        val necessaryComments = ticket.comments.filter { commentsIds?.contains(
-            it.id
-        ) == true  }
-        return ticket.comments.isNotEmpty()
-            && necessaryComments
-                .find { it.isSupport
-                    && it.rating == null
-                    && (!it.isSystem
-                    || it.systemCommentType == SystemCommentType.OperatorAssigned.ordinal) } == null
     }
 
 }
