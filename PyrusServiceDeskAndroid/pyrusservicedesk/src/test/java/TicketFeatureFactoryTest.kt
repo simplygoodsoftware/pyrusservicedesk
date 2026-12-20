@@ -30,7 +30,6 @@ import com.pyrus.pyrusservicedesk.sdk.repositories.IdStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.LocalCommandsStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.LocalTicketsStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.SdRepository
-import com.pyrus.pyrusservicedesk.sdk.repositories.SystemMessageStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.data_base.data.ApplicationEntity
 import com.pyrus.pyrusservicedesk.sdk.sync.Synchronizer.Companion.NO_UPDATES
 import com.pyrus.pyrusservicedesk.sdk.updates.PreferencesManager
@@ -76,7 +75,6 @@ class TicketFeatureFactoryTest {
 
     private lateinit var audioRecordController: AudioRecordController
     private val idStore = IdStore()
-    private val systemMessageStore = SystemMessageStore(idStore)
     private lateinit var testDispatcher: TestDispatcher
 
 
@@ -777,7 +775,6 @@ class TicketFeatureFactoryTest {
             audioWrapper = audioWrapper,
             localTicketsStore = localTicketsStore,
             commandsStore = commandsStore,
-            systemMessageStore = systemMessageStore,
             idStore = idStore
         ).create(userInternalV1, TEST_TICKET_ID, "weclome", null)
     }

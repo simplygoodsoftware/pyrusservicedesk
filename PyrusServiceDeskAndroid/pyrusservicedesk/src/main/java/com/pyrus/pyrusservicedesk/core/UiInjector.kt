@@ -29,7 +29,6 @@ import com.pyrus.pyrusservicedesk.sdk.repositories.IdStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.LocalCommandsStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.LocalTicketsStore
 import com.pyrus.pyrusservicedesk.sdk.repositories.SdRepository
-import com.pyrus.pyrusservicedesk.sdk.repositories.SystemMessageStore
 import com.pyrus.pyrusservicedesk.sdk.updates.PreferencesManager
 import com.squareup.picasso.Picasso
 import kotlinx.coroutines.CoroutineScope
@@ -43,7 +42,6 @@ internal class UiInjector(
     private val idStore: IdStore,
     private val localCommandsStore: LocalCommandsStore,
     private val localTicketsStore: LocalTicketsStore,
-    private val systemMessageStore: SystemMessageStore,
     private val repository: SdRepository,
     private val draftRepository: DraftRepository,
     private val fileManager: FileManager,
@@ -129,7 +127,6 @@ internal class UiInjector(
             audioWrapper = audioWrapper,
             localTicketsStore = localTicketsStore,
             commandsStore = localCommandsStore,
-            systemMessageStore = systemMessageStore,
             idStore = idStore,
         )
     }

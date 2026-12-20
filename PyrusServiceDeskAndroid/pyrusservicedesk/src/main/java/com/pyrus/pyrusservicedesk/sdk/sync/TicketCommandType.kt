@@ -5,5 +5,4 @@ internal enum class TicketCommandType {
     MarkTicketAsRead,
     SetPushToken,
     UpdateAccess,
-    CalcOperatorTime,
 }

@@ -8,7 +8,6 @@ interface AutoRefreshContract {
 
     sealed interface Effect {
         object StartUpdates : Effect
-        object StartUpdatesSystemMessage : Effect
     }
 
 }

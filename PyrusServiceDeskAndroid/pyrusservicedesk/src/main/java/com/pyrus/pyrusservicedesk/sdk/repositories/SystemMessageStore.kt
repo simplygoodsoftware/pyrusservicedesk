@@ -1,37 +1,45 @@
 package com.pyrus.pyrusservicedesk.sdk.repositories
 
-import android.util.Log
+import com.pyrus.pyrusservicedesk.sdk.data.TicketDto
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
+/**
+ * Keeps the operator response time messages from the last successful GetTickets response.
+ * The server is the only source of truth: the message is shown while the ticket has one and hidden otherwise.
+ * Messages are kept in memory only, so a stale value is never shown after the app restarts.
+ */
 internal class SystemMessageStore(
     private val idStore: IdStore
 ) {
 
-    private val ticketState: MutableStateFlow<Long?> = MutableStateFlow(null)
-    fun ticketStateFlow(): StateFlow<Long?> = ticketState
+    /**
+     * Server ticket id -> operator response time message.
+     */
+    private val operatorTimeMessagesState: MutableStateFlow<Map<Long, String>> = MutableStateFlow(emptyMap())
 
-    fun ticketId(): Long? = ticketState.value
+    fun operatorTimeMessagesFlow(): StateFlow<Map<Long, String>> = operatorTimeMessagesState
 
-    private val operatorResponseTimeMessageState: MutableStateFlow<String?> = MutableStateFlow(null)
-    fun operatorResponseTimeMessageStateFlow(): StateFlow<String?> = operatorResponseTimeMessageState
-
-    fun setNecessityTimeSystemMessage(ticketId: Long, isNecessary: Boolean) {
-        val id = idStore.getTicketServerId(ticketId) ?: ticketId
-        if (isNecessary)
-            ticketState.value = id
-        else {
-            ticketState.value = null
-            operatorResponseTimeMessageState.value = null
-        }
+    /**
+     * @param ticketId local or server ticket id.
+     */
+    fun getOperatorTimeMessage(ticketId: Long): String? {
+        val serverTicketId = idStore.getTicketServerId(ticketId) ?: ticketId
+        return operatorTimeMessagesState.value[serverTicketId]
     }
 
-    fun setOperatorResponseTimeMessage(ticketId: Long, message: String?) {
-        if (message.isNullOrBlank()) {
-            setNecessityTimeSystemMessage(ticketId, false)
-            return
-        }
-        setNecessityTimeSystemMessage(ticketId, true)
-        operatorResponseTimeMessageState.value = message
+    /**
+     * GetTickets returns the full list of tickets, so the previous messages are replaced entirely:
+     * a ticket without the field no longer has a message.
+     */
+    fun setOperatorTimeMessages(tickets: List<TicketDto>) {
+        operatorTimeMessagesState.value = tickets
+            .mapNotNull { ticket ->
+                val message = ticket.operatorResponseTimeMessage
+                if (message.isNullOrBlank()) null
+                else ticket.ticketId to message
+            }
+            .toMap()
     }
+
 }

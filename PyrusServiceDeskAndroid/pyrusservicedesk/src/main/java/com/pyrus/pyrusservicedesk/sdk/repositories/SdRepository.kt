@@ -35,6 +35,7 @@ import com.pyrus.pyrusservicedesk.sdk.sync.Synchronizer
 import com.pyrus.pyrusservicedesk.sdk.sync.TicketCommandResultDto
 import com.pyrus.pyrusservicedesk.sdk.web.UploadFileHook
 import com.pyrus.pyrusservicedesk.sdk.web.retrofit.RemoteFileStore
+import com.pyrus.pyrusservicedesk.sdk.web.retrofit.UploadCancelledException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -179,7 +180,8 @@ internal class SdRepository(
                     commands,
                     orgLogoUrl,
                     ratingSettings,
-                    welcomeMessage
+                    welcomeMessage,
+                    systemMessageStore.getOperatorTimeMessage(localTicket.ticket.ticketId),
                 )
                 if (account.getVersion() == API_VERSION_1 || account.getVersion() == API_VERSION_2) {
                     val singleTicket = repositoryMapper.mapToSingleTicket(
@@ -188,7 +190,6 @@ internal class SdRepository(
                         account = account,
                         userId = userId,
                         commands = commands,
-                        operatorResponseTimeMessage = systemMessageStore.operatorResponseTimeMessageStateFlow().value,
                     )
                     return Try.Success(singleTicket).toTry2()
                 }
@@ -208,7 +209,8 @@ internal class SdRepository(
             ?: return Try2.Failure(GetTicketsError.NoDataFound)
 
         val commands = commandsStore.getCommands(serverId)
-        val ticket = repositoryMapper.mergeTicket(account, userId, localTicket, commands, orgLogoUrl, ratingSettings, welcomeMessage)
+        val operatorTimeMessage = systemMessageStore.getOperatorTimeMessage(localTicket.ticket.ticketId)
+        val ticket = repositoryMapper.mergeTicket(account, userId, localTicket, commands, orgLogoUrl, ratingSettings, welcomeMessage, operatorTimeMessage)
         return Try2.Success(ticket)
     }
 
@@ -230,17 +232,21 @@ internal class SdRepository(
                 lastTicket = serverTicketWithWelcome,
                 account = account,
                 userId = account.getUserId() ?: account.getInstanceId(),
-                operatorResponseTimeMessage = systemMessageStore.operatorResponseTimeMessageStateFlow().value,
             )
             if (idStore.getTicketServerId(ticket.ticketId) == null) {
                 idStore.addTicketIdPair(ticketId, ticket.ticketId)
             }
-            return ticket
+            return ticket.withOperatorTimeMessage()
         }
         return null
     }
 
-    private fun getLastServerTicket(serverId: Long, account: Account, userId: String, orgLogoUrl: String?): FullTicket? {
+    private fun getLastServerTicket(
+        serverId: Long,
+        account: Account,
+        userId: String,
+        orgLogoUrl: String?,
+    ): FullTicket? {
         val id = ticketsStore.getTickets().lastOrNull()?.ticketId ?: run {
             Log.d("SdRepository", "ET getLastServerTicket: NO local tickets -> null (feed can't render server ticket, empty screen)")
             PLog.d("SdRepository", "ET getLastServerTicket: NO local tickets -> null")
@@ -251,8 +257,7 @@ internal class SdRepository(
         val application = ticketsStore.getApplications().find { account.getUsers().find { user -> user.userId == userId }?.appId == it.appId }
         val ratingSettings = application?.ratingSettings
         val welcomeMessage = application?.welcomeMessage
-        val ticket = repositoryMapper.mergeTicket(account, userId, localTicket, commands, orgLogoUrl, ratingSettings, welcomeMessage)
-        return ticket
+        return repositoryMapper.mergeTicket(account, userId, localTicket, commands, orgLogoUrl, ratingSettings, welcomeMessage)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -265,12 +270,12 @@ internal class SdRepository(
     }
 
     fun getFeedFlow(user: UserInternal, ticketId: Long): Flow<FullTicket?> {
-        return combine(
+        val feedFlow = combine(
             accountStore.accountStateFlow(),
             ticketsStore.getTicketWithCommentsFlow(ticketId),
             commandsStore.getCommandsFlow(ticketId),
             ticketsStore.getApplicationsFlow(),
-        ) { account, ticketEntity, commands, applications->
+        ) { account, ticketEntity, commands, applications ->
 
             val ticketsList = ticketsStore.getTicketsWithComments()
             val orgLogoUrl = getOrgLogoUrl(user.userId, account)
@@ -287,12 +292,11 @@ internal class SdRepository(
                      val lastServerTicket = getLastServerTicket(ticketId, account, userId, orgLogoUrl)
                      lastServerTicket?.let {
                          repositoryMapper.mapToSingleTicket(
-                             ticketsList = ticketsStore.getTicketsWithComments(),
+                             ticketsList = ticketsList,
                              commands = commands,
                              lastTicket = lastServerTicket,
                              account = account,
                              userId = account.getUserId() ?: account.getInstanceId(),
-                             operatorResponseTimeMessage = systemMessageStore.operatorResponseTimeMessageStateFlow().value,
                          )
                      }
                  }
@@ -304,7 +308,7 @@ internal class SdRepository(
                          commands,
                          orgLogoUrl,
                          ratingSettings,
-                         welcomeMessage
+                         welcomeMessage,
                      )
                  }
              }
@@ -338,8 +342,18 @@ internal class SdRepository(
             }
 
             PLog.d("SdRepository", "ET getFeedFlow RESULT: ticketId=$ticketId comments=${feed?.comments?.size ?: -1} ticketsInStore=${ticketsList.size} (comments=0 & tickets>0 -> thread not downloaded; -1 -> null/empty screen)")
-            feed
+            // A local placeholder can have a server ID before its ticket arrives in Room.
+            feed to (ticketEntity != null)
         }
+
+        return feedFlow.combine(systemMessageStore.operatorTimeMessagesFlow()) { (feed, hasServerTicket), _ ->
+            if (hasServerTicket) feed?.withOperatorTimeMessage() else feed
+        }.distinctUntilChanged()
+    }
+
+    private fun FullTicket.withOperatorTimeMessage(): FullTicket {
+        if (!isActive) return this
+        return copy(operatorTimeMessage = systemMessageStore.getOperatorTimeMessage(ticketId))
     }
 
     fun addTextComment(user: UserInternal, ticketId: Long, textBody: String) = coroutineScope.launch(ioDispatcher) {
@@ -413,9 +427,15 @@ internal class SdRepository(
 
     fun cancelUploadFile(commandId: Long, attachmentId: Long) {
         removeCommand(commandId)
-        val hook = fileHooks[attachmentId]
-        hook?.cancelUploading()
-        fileHooks.remove(attachmentId)
+
+        val hook = fileHooks.remove(attachmentId)
+        PLog.d(TAG, "cancelUploadFile: localId: $commandId, attachmentId: $attachmentId, " +
+            "uploading has started: ${hook != null}")
+
+        if (hook != null) {
+            hook.cancelUploading()
+            remoteFileStore.cancelUploading(hook)
+        }
     }
 
     suspend fun searchTickets(text: String, limit: Int): List<SearchResult> {
@@ -431,9 +451,21 @@ internal class SdRepository(
         return result.distinctBy { it.commentId }.sortedByDescending { it.creationTime }
     }
 
+    /**
+     * The command is removed from the store when the user cancels the uploading of its file or
+     * deletes the comment. Everything that is still being finished in the background must not add
+     * such a command back, otherwise the comment returns to the chat and hangs in the uploading
+     * state forever.
+     */
+    private fun isCommandRemoved(localId: Long): Boolean = !commandsStore.hasCommand(localId)
+
     private suspend fun sendCommand(command: SyncRequest.Command) {
         val sendFilesTry = sendAttachments(command)
         if (!sendFilesTry.isSuccess()) return
+        if (isCommandRemoved(command.localId)) {
+            PLog.d(TAG, "sendCommand: localId: ${command.localId} has been removed, it is not sent")
+            return
+        }
         syncCommand(sendFilesTry.value)
     }
 
@@ -450,23 +482,41 @@ internal class SdRepository(
                 else it
             }
 
+            if (isCommandRemoved(command.localId)) {
+                PLog.d(TAG, "updateAttachment: localId: ${command.localId} has been removed, it is not saved")
+                return
+            }
+
             val newCommand = command.copy(attachments = attachments)
             val instanceId = accountStore.getAccount().getInstanceId()
             commandsStore.addOrUpdatePendingCommand(repositoryMapper.mapToCommandEntity(isError, newCommand, instanceId))
         }
 
+        PLog.d(TAG, "sendAttachments: localId: ${command.localId}, attachments to upload: ${attachments.size}")
+
         for (attachment in attachments) {
+            if (isCommandRemoved(command.localId)) {
+                PLog.d(TAG, "sendAttachments: localId: ${command.localId} has been removed, " +
+                    "attachment ${attachment.id} is not uploaded")
+                return Try.Failure(UploadCancelledException())
+            }
+
+            PLog.d(TAG, "sendAttachments: attachment ${attachment.id} (${attachment.name}, " +
+                "${attachment.bytesSize} bytes) uploading is started")
+
             val uploadTry = sendAttachment(attachment) { progress ->
                 val newAttachment = attachment.copy(progress = progress)
                 updateAttachment(isError = false, attachment = newAttachment)
             }
             when(uploadTry) {
                 is Try.Failure -> {
+                    PLog.e(TAG, "sendAttachments: attachment ${attachment.id} uploading is failed: ${uploadTry.error}")
                     val newAttachment = attachment.copy(status = Status.Error, progress = null)
                     updateAttachment(isError = true, attachment = newAttachment)
                     return uploadTry
                 }
                 is Try.Success -> {
+                    PLog.d(TAG, "sendAttachments: attachment ${attachment.id} is uploaded, guid: ${uploadTry.value.guid}")
                     val newAttachment = attachment.copy(
                         guid = uploadTry.value.guid,
                         status = Status.Completed,
@@ -514,23 +564,22 @@ internal class SdRepository(
         return uploadTry
     }
 
-    suspend fun sendCalcOperatorTime(ticketId: Long): Try<TicketCommandResultDto>? { //TODO kate for multichat
-        val instanceId = accountStore.getAccount().getInstanceId()
-        val user = accountStore.getAccount().getUsers().firstOrNull() ?: return null
-        val command = commandsStore.createCalcOperatorTimeCommand(user, ticketId, instanceId)
-        return synchronizer.syncCommand(command)
-    }
     private suspend fun syncCommand(command: SyncRequest.Command) {
         val syncTry = synchronizer.syncCommand(command)
 
         if (syncTry.isSuccess()) {
             commandsStore.removeCommand(command.commandId)
+            return
         }
-        else {
-            val instanceId = accountStore.getAccount().getInstanceId()
-            val errorEntity = repositoryMapper.mapToCommandEntity(true, command, instanceId)
-            commandsStore.addOrUpdatePendingCommand(errorEntity)
+
+        if (isCommandRemoved(command.localId)) {
+            PLog.d(TAG, "syncCommand: localId: ${command.localId} has been removed, it is not saved")
+            return
         }
+
+        val instanceId = accountStore.getAccount().getInstanceId()
+        val errorEntity = repositoryMapper.mapToCommandEntity(true, command, instanceId)
+        commandsStore.addOrUpdatePendingCommand(errorEntity)
     }
 
     private fun Try<TicketsDto>.checkResponse(userId: String): Try2<TicketsDto, GetTicketsError> {
@@ -557,6 +606,10 @@ internal class SdRepository(
 
         val res = Try.Success(tickets)
         return res.toTry2()
+    }
+
+    private companion object {
+        const val TAG = "SdRepository"
     }
 
 }

@@ -11,7 +11,6 @@ import com.pyrus.pyrusservicedesk.sdk.repositories.data_base.data.support.Commen
 import com.pyrus.pyrusservicedesk.sdk.repositories.data_base.data.support.TicketWithComments
 import com.pyrus.pyrusservicedesk.sdk.sync.SyncRequest
 import com.pyrus.pyrusservicedesk.sdk.sync.SystemCommentType
-import com.pyrus.pyrusservicedesk.sdk.sync.TicketCommandResultDto
 import com.pyrus.pyrusservicedesk.sdk.sync.TicketCommandType
 
 internal object InitData {
@@ -66,15 +65,6 @@ internal object InitData {
         rating = null,
         ratingComment = null,
         extraFields = null,
-    )
-
-    val calcOperatorTimeRequest = SyncRequest.Command.CalcOperatorTime(
-        localId = -4,
-        commandId = "b5c9c6b0-5584-4f6b-a8c4-0017998db261",
-        userId = if (userInternalV1.userId == TEST_INSTANCE_ID) null else userInternalV1.userId,
-        appId = TEST_APP_ID,
-        creationTime = System.currentTimeMillis(),
-        ticketId = TEST_TICKET_ID,
     )
 
     val lastComment = CommentInfo(
@@ -354,23 +344,6 @@ internal object InitData {
     val inActiveTicketWithComments = TicketWithComments(
         ticket = inActiveTicketEntity,
         comments = comments
-    )
-
-
-    val calcOperatorTimeResultNotNull = TicketCommandResultDto(
-        commandId = "b5c9c6b0-5584-4f6b-a8c4-0017998db261",
-        commentId = null,
-        ticketId = TEST_TICKET_ID,
-        error = null,
-        operatorResponseTimeMessage = "подождите 5 минут"
-    )
-
-    val calcOperatorTimeResultNull = TicketCommandResultDto(
-        commandId = "b5c9c6b0-5584-4f6b-a8c4-0017998db261",
-        commentId = null,
-        ticketId = TEST_TICKET_ID,
-        error = null,
-        operatorResponseTimeMessage = null
     )
 
     val firstCommand = CommandWithAttachmentsEntity(
