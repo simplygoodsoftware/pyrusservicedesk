@@ -1,6 +1,6 @@
 
 
-"OK" = "موافق";
+"OK" = "حسنًا";
 "Interval_Minute" = "منذ %% دقيقة";
 "AttachmentLoadError" = "لا يمكن تحميل هذا المرفق";
 "ExternalSourceWarning" = "هذا الرابط يؤدي إلى %@\nهل تريد حقًا متابعة هذا الرابط؟";
@@ -70,7 +70,7 @@
 "PleaseEvaluateQuality" = "تقييم جودة الخدمة";
 "LeaveYourComment" = "اكتب مراجعة";
 "Close" = "إغلاق";
-"PrivicyCamera" = "يتيح لك ذلك مسح رمز QR ضوئيًا للتفويض وإرفاق الصور ومقاطع الفيديو.";
+"PrivicyCamera" = "يتيح لك ذلك مسح رمز QR للمصادقة وإرفاق الصور ومقاطع الفيديو.";
 "PrivicyMicrophone" = "يتيح لك ذلك إرفاق الرسائل الصوتية وملفات الفيديو بالتذاكر.";
 "InstantSupport" = "دعم العملاء";
 "EnterPhone" = "أدخل رقم هاتفك";
