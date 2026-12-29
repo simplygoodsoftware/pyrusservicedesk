@@ -394,7 +394,6 @@ internal open class Synchronizer(
 
             if ((accountStore.getAccount().getVersion() == API_VERSION_1
                     ||accountStore.getAccount().getVersion() == API_VERSION_2)
-                && localTicketsStore.getTickets().lastOrNull()?.isActive == false
                 && req.rating == null
                 && req.ratingComment == null
             ) {
