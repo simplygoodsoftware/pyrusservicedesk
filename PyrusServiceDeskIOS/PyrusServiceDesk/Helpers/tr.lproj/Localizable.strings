@@ -149,3 +149,13 @@
 "ClosedTickets" = "Kapatılmış biletler";
 "NoMatchesFound" = "Eşleşme bulunamadı";
 "ClosedTicketInfo" = "Bilet kapatıldı";
+"Access" = "Takımlarım";
+"Chats" = "Sohbetler";
+"CreatedAt" = "Oluşturulduğu zaman";
+"Photo" = "Foto";
+"Video" = "Video";
+"Audio" = "Sesli mesaj";
+"TicketNumber" = "Bilet numarası";
+"HoldToRecord" = "Ses kaydetmek için tıklayıp basılı tutun";
+"DTF_Full" = "ddMMyyyy_HHmmss";
+"PleaseEnableAccessMicrophone" = "Sesli mesajlar kaydetmenize ve bunları görevlere eklemenize olanak tanır.\nBunu etkinleştirmek için Ayarlar'a tıklayın ve Mikrofon'u açın.";
