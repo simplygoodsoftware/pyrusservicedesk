@@ -154,6 +154,6 @@
 "Video" = "فيديو";
 "File" = "الملف";
 "TicketNumber" = "رقم التذكرة";
-"nameApplication" = "الاسم بالإنجليزية";
-"Helpy" = "المساعد";
-"DTF_Full" = "dd/MM/yyyy HH:mm:ss";
+"nameApplication" = "name_en";
+"Helpy" = "Helpy";
+"DTF_Full" = "ddMMyyyy_HHmmss";
